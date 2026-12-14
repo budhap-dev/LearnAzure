@@ -89,6 +89,50 @@ A fenced block with language `diagram` holding JSON:
   inside that span** - it would look like part of the group. The verifier rejects this, so
   place outsiders in a row or column the group does not cover.
 
+### Animated diagrams (flows)
+
+Add a `flows` list to a diagram and it becomes animated: each flow is a short story that plays
+step by step on a loop, with a labelled packet moving along the edges, the node it reaches
+lighting up with a badge, and a caption under the drawing. Flows play one after another while
+the diagram is on screen; readers can pause, step, pick a flow or change the speed, and the
+steps are also listed as text. Use one where the concept *is* a sequence: a request through a
+gateway, a firewall rule decision, scaling, a failover, a token exchange.
+
+```json
+"flows": [
+  {
+    "name": "Attack blocked",
+    "steps": [
+      { "along": "user>listener", "packet": "?id=1' OR 1=1--", "tone": "bad", "say": "A bot sends SQL injection in the query string." },
+      { "along": "listener>waf", "packet": "?id=1' OR 1=1--", "tone": "bad", "drop": true, "badge": "✗ Rule 942100: SQLi", "say": "The WAF matches rule 942100 and blocks it." },
+      { "at": "api2", "badge": "✗ 3 failed probes", "subs": { "api2": "out of rotation" }, "say": "..." },
+      { "show": ["rep2", "rep3"], "at": "rep2", "badge": "Scaled to 3", "say": "..." }
+    ]
+  }
+]
+```
+
+| Step field | Meaning |
+|---|---|
+| `say` (required) | The caption: one plain sentence, under 170 characters, on what is happening now. |
+| `along` | The packet's route, node ids joined by `>`. Every hop must be an edge (either direction). Multi-hop routes like `a>b>c` pause briefly at each node. |
+| `packet` | Text on the packet, at most 24 characters (a request line, a status code, a message). Without it the packet is a dot. |
+| `tone` | `info` (default, blue), `good` (green), `bad` (red), `warn` (amber): colours the packet, the badge and the highlighted node. |
+| `drop` | The packet turns into a red cross when it arrives: blocked or dropped there. |
+| `at` | Node id (or a list) to highlight; the badge sits on the first. Defaults to the end of `along`. |
+| `badge` | A short note on the highlighted node for this step only, at most 28 characters. |
+| `show` / `hide` | Node ids that appear or disappear from this step until the flow restarts. Nodes with `"hidden": true` start hidden in every flow (replicas before a scale-out, say). |
+| `subs` | Replace node subtitles from this step on, e.g. `{ "api2": "out of rotation" }` (at most 22 characters). |
+
+- 2-5 flows per diagram, 3-8 steps per flow (the verifier allows up to 12). Tab names at most 24
+  characters.
+- Lay the nodes out so the main route runs left to right: on a phone the drawing scrolls sideways
+  to follow the packet.
+- Write captions as the story, not the mechanics ("The WAF matches rule 942100 and blocks it", not
+  "Packet moves to WAF"). Facts in captions and badges (defaults, thresholds, rule IDs) must be
+  checked like any other claim.
+- The verifier rejects a route hop with no edge, unknown or hidden nodes, and text over the limits.
+
 ## Quiz: `web/src/data/quizzes/<id>.json`
 
 6-10 questions, ids `<lesson>-q1`…, each:

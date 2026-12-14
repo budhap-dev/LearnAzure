@@ -30,6 +30,10 @@ export function About() {
         <h2>How to use it</h2>
         <ol>
           <li>Work through a module in order. Each lesson is 10-16 minutes and starts with a real scenario.</li>
+          <li>
+            Watch the animated diagrams: they play each story - a request, an attack, a failure - step by step with a caption.
+            Pause, step through, pick another story or change the speed under the drawing.
+          </li>
           <li>Take the lesson quiz. 80% marks it as learned; less flags it for review.</li>
           <li>After the last lesson, take the timed module test. 70% passes.</li>
           <li>Use the glossary and search whenever a term comes up at work. Everything links back to the lesson that teaches it.</li>

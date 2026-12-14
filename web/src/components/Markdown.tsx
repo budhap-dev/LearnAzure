@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { AzureIcon } from './AzureIcon';
 import { CodeBlock } from './CodeBlock';
 import { Diagram } from './Diagram';
+import { FlowDiagram } from './FlowDiagram';
 import { parseDiagram } from '../lib/diagram';
 import { remarkLessonSyntax } from '../lib/remarkLessonSyntax';
 import { rehypeTableLabels } from '../lib/rehypeTableLabels';
@@ -88,7 +89,7 @@ const components: Components = {
     if (lang === 'diagram') {
       const spec = parseDiagram(code);
       if ('error' in spec) return <p className="callout callout-warning">{spec.error}</p>;
-      return <Diagram spec={spec} />;
+      return spec.flows?.length ? <FlowDiagram spec={spec} /> : <Diagram spec={spec} />;
     }
     if (codeNode) return <CodeBlock code={code} language={lang} />;
     return <pre>{children}</pre>;

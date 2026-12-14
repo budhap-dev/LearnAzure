@@ -5,7 +5,8 @@
  *    its module is "ready", or its module is "in-progress" and the lesson is marked "ready"
  *  - every lesson file has the expected sections and a real-life scenario
  *  - every Azure icon referenced (az:slug, diagram nodes, syllabus, glossary) exists
- *  - every ```diagram block is valid JSON with resolvable edges and groups
+ *  - every ```diagram block is valid JSON with resolvable edges and groups, and its flows (if any)
+ *    follow real edges between visible nodes
  *  - every gl:/lesson: link resolves
  *  - every ready lesson has a quiz with 6-10 well-formed questions and unique ids
  *  - every ready module has a module test with well-formed scenario questions
@@ -25,6 +26,65 @@ const errors = [];
 const warnings = [];
 const fail = (msg) => errors.push(msg);
 const warn = (msg) => warnings.push(msg);
+
+/**
+ * An animated diagram's flows: every route hop must follow a drawn edge between two nodes that
+ * are visible at that step, every node named must exist, and the text must fit its pill.
+ */
+function checkFlows(path, spec, ids) {
+  const where = `${path}: diagram "${spec.title ?? 'untitled'}"`;
+  if (!Array.isArray(spec.flows) || spec.flows.length === 0) return fail(`${where} has an empty "flows" list`);
+  const edgeKeys = new Set((spec.edges ?? []).flatMap((e) => [`${e.from}>${e.to}`, `${e.to}>${e.from}`]));
+  const names = new Set();
+  for (const flow of spec.flows) {
+    const fw = `${where} flow "${flow.name}"`;
+    if (!flow.name) fail(`${where} has a flow with no name`);
+    else if (flow.name.length > 24) fail(`${fw}: name is over 24 characters - it is a tab label`);
+    if (names.has(flow.name)) fail(`${fw}: two flows share this name`);
+    names.add(flow.name);
+    if (!Array.isArray(flow.steps) || flow.steps.length === 0) {
+      fail(`${fw} has no steps`);
+      continue;
+    }
+    if (flow.steps.length > 12) fail(`${fw} has ${flow.steps.length} steps - keep a flow to 12 or fewer`);
+    const hidden = new Set((spec.nodes ?? []).filter((n) => n.hidden).map((n) => n.id));
+    flow.steps.forEach((step, i) => {
+      const sw = `${fw} step ${i + 1}`;
+      if (!step.say) fail(`${sw} has no "say" caption`);
+      else if (step.say.length > 170) fail(`${sw}: caption is ${step.say.length} characters - keep it under 170`);
+      const known = (id, field) => {
+        if (!ids.has(id)) fail(`${sw}: ${field} names unknown node "${id}"`);
+      };
+      for (const id of step.show ?? []) { known(id, 'show'); hidden.delete(id); }
+      for (const id of step.hide ?? []) { known(id, 'hide'); hidden.add(id); }
+      for (const id of Object.keys(step.subs ?? {})) {
+        known(id, 'subs');
+        if (step.subs[id].length > 22) fail(`${sw}: new subtitle "${step.subs[id]}" is over 22 characters`);
+      }
+      for (const id of [step.at ?? []].flat()) {
+        known(id, 'at');
+        if (hidden.has(id)) fail(`${sw}: highlights "${id}", which is hidden at this step`);
+      }
+      if (step.along) {
+        const hops = step.along.split('>').map((s) => s.trim());
+        if (hops.length < 2) fail(`${sw}: "along" needs at least two nodes, like "a>b"`);
+        for (const id of hops) {
+          known(id, 'along');
+          if (hidden.has(id)) fail(`${sw}: the packet passes "${id}", which is hidden at this step`);
+        }
+        for (let h = 0; h < hops.length - 1; h++) {
+          if (!edgeKeys.has(`${hops[h]}>${hops[h + 1]}`)) fail(`${sw}: no edge joins "${hops[h]}" and "${hops[h + 1]}" for the packet to follow`);
+        }
+      } else if (step.packet || step.drop) {
+        fail(`${sw}: "packet" and "drop" need an "along" route`);
+      }
+      if (step.packet && step.packet.length > 24) fail(`${sw}: packet "${step.packet}" is over 24 characters`);
+      if (step.badge && step.badge.length > 28) fail(`${sw}: badge "${step.badge}" is over 28 characters`);
+      if (step.badge && !step.at && !step.along) fail(`${sw}: a badge needs "at" or "along" to say which node it sits on`);
+      if (step.tone && !['info', 'good', 'bad', 'warn'].includes(step.tone)) fail(`${sw}: unknown tone "${step.tone}"`);
+    });
+  }
+}
 
 const syllabus = JSON.parse(await read('src/data/syllabus.json'));
 const iconsTs = await read('src/data/icons.ts');
@@ -145,6 +205,9 @@ for (const l of readyLessons) {
         }
       }
     }
+
+    if (spec.flows !== undefined) checkFlows(path, spec, ids);
+    else if ((spec.nodes ?? []).some((n) => n.hidden)) fail(`${path}: diagram has hidden nodes but no flows to show them`);
   }
 }
 
