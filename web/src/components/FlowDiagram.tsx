@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Diagram, type DiagramFlow, type DiagramLive, type DiagramSpec, type FlowStep } from './Diagram';
-import { BOX_H, center, edgeIndex, flowState, hops, pillWidth, pointOnRoute, route, stepMs, travelMs } from '../lib/diagram';
+import { BOX_H, BOX_W, center, edgeIndex, flowState, hops, pillWidth, pointOnRoute, route, stepMs, travelMs } from '../lib/diagram';
 
 /**
  * An architecture diagram that tells stories: each flow is a list of steps in which a labelled
@@ -47,6 +47,8 @@ export function FlowDiagram({ spec }: { spec: DiagramSpec }) {
   const elapsed = useRef(prefersReducedMotion() ? travelMs(flows[0].steps[0]) : 0);
   const figureRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** Pixels per drawing unit while the view follows a packet whose route is wider than the screen, else 0. */
+  const followScale = useRef(0);
   const packetRef = useRef<SVGGElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
 
@@ -92,6 +94,11 @@ export function FlowDiagram({ spec }: { spec: DiagramSpec }) {
       const progress = !packet || packet.parked || travel === 0 ? 1 : elapsed.current / travel;
       const p = pointOnRoute(segments, progress);
       if (p) g.setAttribute('transform', `translate(${p.x} ${p.y})`);
+      const box = scrollRef.current;
+      if (p && box && followScale.current && progress < 1) {
+        const target = p.x * followScale.current - box.clientWidth / 2;
+        box.scrollLeft += (target - box.scrollLeft) * 0.12;
+      }
       g.classList.toggle('settled', !!packet?.parked || elapsed.current >= travel + SETTLE_MS);
     }
     if (barRef.current) barRef.current.style.width = `${Math.min(100, (elapsed.current / duration) * 100)}%`;
@@ -143,20 +150,29 @@ export function FlowDiagram({ spec }: { spec: DiagramSpec }) {
     return () => document.removeEventListener('visibilitychange', onChange);
   }, []);
 
-  // On a phone the drawing is wider than the screen: keep the part that is moving in view.
+  // On a phone the drawing is wider than the screen: keep the part that is moving in view. A route that
+  // fits is centred; a wider one is followed by place() and ends on the node where the packet arrives.
   useEffect(() => {
     const box = scrollRef.current;
+    followScale.current = 0;
     if (!box || box.scrollWidth <= box.clientWidth + 4) return;
     const byId = new Map(spec.nodes.map((n) => [n.id, n]));
     const path = hops(step);
-    const ids = path.length ? [path[0], path[path.length - 1]] : atNodes(step);
-    const xs = ids.map((id) => byId.get(id)).filter(Boolean).map((n) => center(n!).cx);
+    const xsOf = (ids: string[]) => ids.map((id) => byId.get(id)).filter(Boolean).map((n) => center(n!).cx);
+    let xs = xsOf(path.length ? path : atNodes(step));
     if (xs.length === 0) return;
     const svg = box.querySelector('svg');
     const scale = svg ? svg.getBoundingClientRect().width / svg.viewBox.baseVal.width : 1;
+    if (path.length && (Math.max(...xs) - Math.min(...xs) + BOX_W) * scale > box.clientWidth) {
+      if (!arrived) {
+        followScale.current = scale;
+        return;
+      }
+      xs = xsOf(path.slice(-1));
+    }
     const focus = ((Math.min(...xs) + Math.max(...xs)) / 2) * scale;
     box.scrollTo({ left: focus - box.clientWidth / 2, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-  }, [spec, step]);
+  }, [spec, step, arrived]);
 
   const state = flowState(spec, flow.steps, pos.step);
   const path = hops(step);
@@ -192,7 +208,10 @@ export function FlowDiagram({ spec }: { spec: DiagramSpec }) {
     );
   }
   let packetEl = null;
-  if (packet && segments.length) {
+  // A packet parked at a node that has since been hidden goes with it.
+  const parkedAt = packet?.parked ? hops(packet.step).at(-1) : undefined;
+  const orphaned = parkedAt !== undefined && state.hidden.has(parkedAt);
+  if (packet && segments.length && !orphaned) {
     const label = packet.step.packet;
     const w = label ? pillWidth(label) : 0;
     const dropped = !packet.parked && packet.step.drop && arrived;
